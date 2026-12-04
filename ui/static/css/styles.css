@@ -261,30 +261,38 @@ body {
     overflow-y: auto;
 }
 
-/* Sign-in pages' scrollbar: a dark rounded thumb on a transparent track */
-.body-login .content-area::-webkit-scrollbar {
+/* Scrollbars on the sign-in pages and in the test: a dark rounded thumb on a
+   transparent track, with no arrow buttons */
+.body-login .content-area::-webkit-scrollbar,
+.body-test ::-webkit-scrollbar {
     width: 20px;
+    height: 20px;
 }
 
 .body-login .content-area::-webkit-scrollbar-track,
-.body-login .content-area::-webkit-scrollbar-corner {
+.body-login .content-area::-webkit-scrollbar-corner,
+.body-test ::-webkit-scrollbar-track,
+.body-test ::-webkit-scrollbar-corner {
     background: transparent;
 }
 
-.body-login .content-area::-webkit-scrollbar-thumb {
+.body-login .content-area::-webkit-scrollbar-thumb,
+.body-test ::-webkit-scrollbar-thumb {
     min-height: 40px;
+    min-width: 40px;
     border: 5px solid transparent;
     border-radius: 10px;
     background: rgba(0, 0, 0, 0.5) padding-box;
 }
 
-.body-login .content-area::-webkit-scrollbar-button {
+.body-login .content-area::-webkit-scrollbar-button,
+.body-test ::-webkit-scrollbar-button {
     display: none;
 }
-
 /* Firefox. Not in Chrome: setting scrollbar-color there switches off the styles above */
 @supports not selector(::-webkit-scrollbar) {
-    .body-login .content-area {
+    .body-login .content-area,
+    .body-test {
         scrollbar-color: rgba(0, 0, 0, 0.5) transparent;
     }
 }
