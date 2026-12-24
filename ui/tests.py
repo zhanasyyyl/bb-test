@@ -1272,3 +1272,106 @@ class GeneratedPasswordTests(TestCase):
         })
         self.assertEqual(response.status_code, 302)
         self.assertTrue(User.objects.get(username='other@example.com').check_password('my-own-pass-1'))
+
+
+class BulkAddAccountsTests(TestCase):
+    URL = '/admin/auth/user/bulk-add/'
+    PATTERN = r'^([bcdfghjklmnprstvwxyz][aeiou]){3}[1-9][0-9]$'
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('admin@example.com', 'admin@example.com', 'Admin-pass-123')
+        self.client.force_login(self.admin)
+
+    def preview(self, count=None):
+        import re
+        response = self.client.get(self.URL + (f'?count={count}' if count is not None else ''))
+        html = response.content.decode()
+        logins = re.findall(r'name="login" value="([^"]*)"', html)
+        passwords = re.findall(r'name="password" value="([^"]*)"', html)
+        return response, list(zip(logins, passwords))
+
+    def create(self, accounts):
+        data = {'login': [l for l, _ in accounts], 'password': [p for _, p in accounts]}
+        return self.client.post(self.URL, data)
+
+    def test_link_on_the_users_list(self):
+        self.assertContains(self.client.get('/admin/auth/user/'), 'href="/admin/auth/user/bulk-add/"')
+
+    def test_preview_numbers_from_account01(self):
+        response, accounts = self.preview(3)
+        self.assertEqual([l for l, _ in accounts], ['account01', 'account02', 'account03'])
+        for _, password in accounts:
+            self.assertRegex(password, self.PATTERN)
+        self.assertEqual(len({p for _, p in accounts}), 3)
+        self.assertFalse(User.objects.filter(username__startswith='account').exists())
+
+    def test_preview_continues_after_the_highest_number(self):
+        User.objects.create_user('account07', password='x-pass-123')
+        User.objects.create_user('account02', password='x-pass-123')
+        User.objects.create_user('accountant', password='x-pass-123')
+        _, accounts = self.preview(2)
+        self.assertEqual([l for l, _ in accounts], ['account08', 'account09'])
+
+    def test_past_99(self):
+        User.objects.create_user('account99', password='x-pass-123')
+        _, accounts = self.preview(2)
+        self.assertEqual([l for l, _ in accounts], ['account100', 'account101'])
+
+    def test_count_is_kept_in_range(self):
+        self.assertEqual(len(self.preview()[1]), 10)
+        self.assertEqual(len(self.preview(0)[1]), 1)
+        self.assertEqual(len(self.preview(500)[1]), 100)
+        self.assertEqual(len(self.preview('abc')[1]), 10)
+
+    def test_creates_the_previewed_accounts(self):
+        _, accounts = self.preview(3)
+        response = self.create(accounts)
+        self.assertEqual(response.status_code, 200)
+        for login, password in accounts:
+            user = User.objects.get(username=login)
+            self.assertTrue(user.check_password(password))
+            self.assertTrue(user.is_active)
+            self.assertFalse(user.is_staff)
+        expected = '\n\n'.join(f'{l}\n{p}' for l, p in accounts)
+        self.assertContains(response, f'<textarea id="bulk-credentials" readonly>{expected}</textarea>', html=False)
+        from django.contrib.admin.models import LogEntry
+        self.assertEqual(LogEntry.objects.filter(action_flag=1).count(), 3)
+
+    def test_clipboard_text_format(self):
+        from .bulk_accounts import credentials_text
+        self.assertEqual(credentials_text([('account01', 'bafodi42'), ('account02', 'kemaru17')]),
+                         'account01\nbafodi42\n\naccount02\nkemaru17')
+
+    def test_taken_login_creates_nothing(self):
+        _, accounts = self.preview(3)
+        User.objects.create_user(accounts[1][0], password='x-pass-123')
+        response = self.create(accounts)
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(User.objects.filter(username=accounts[0][0]).exists())
+        self.assertFalse(User.objects.filter(username=accounts[2][0]).exists())
+        page = self.client.get(response['Location'])
+        self.assertContains(page, 'Already taken')
+        self.assertNotIn(accounts[1][0], [l for l, _ in self.preview(3)[1]])
+
+    def test_rejects_logins_that_are_not_accounts(self):
+        response = self.create([('admin@example.com', 'bafodi42')])
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_rejects_weak_passwords(self):
+        response = self.create([('account01', '12')])
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(User.objects.filter(username='account01').exists())
+
+    def test_staff_without_add_permission_is_refused(self):
+        staff = User.objects.create_user('staff@example.com', password='Staff-pass-123', is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+        self.assertEqual(self.client.post(self.URL, {'login': ['account01'], 'password': ['bafodi42']}).status_code, 403)
+        self.assertFalse(User.objects.filter(username='account01').exists())
+
+    def test_not_logged_in_goes_to_the_admin_login(self):
+        self.client.logout()
+        response = self.client.get(self.URL)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/admin/login/', response['Location'])

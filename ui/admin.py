@@ -2,9 +2,13 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm
+from django.contrib import messages
 from django.contrib.auth.models import User
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.shortcuts import redirect, render
+from django.urls import path, reverse
 from django.utils.html import format_html
-from . import telegram
+from . import bulk_accounts, telegram
 from .models import QueuedMessage, UserProfile
 from .passwords import generate_password
 
@@ -32,7 +36,7 @@ class GeneratedPasswordMixin:
         )
 
     class Media:
-        js = ('js/password_generator.js',)
+        js = ('js/copy_text.js', 'js/password_generator.js')
 
 
 class UserCreationFormWithPassword(GeneratedPasswordMixin, AdminUserCreationForm):
@@ -98,6 +102,39 @@ class UserAdmin(BaseUserAdmin):
     ordering = ('-date_joined',)
     add_form = UserCreationFormWithPassword
     change_password_form = PasswordChangeFormWithPassword
+
+    def get_urls(self):
+        return [
+            path('bulk-add/', self.admin_site.admin_view(self.bulk_add_view), name='auth_user_bulk_add'),
+        ] + super().get_urls()
+
+    def bulk_add_view(self, request):
+        """Add multiple users: preview accountNN logins with generated passwords, then create them."""
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        context = {**self.admin_site.each_context(request), 'title': 'Add multiple users',
+                   'opts': self.model._meta, 'max_accounts': bulk_accounts.MAX_ACCOUNTS}
+
+        if request.method == 'POST':
+            accounts = list(zip(request.POST.getlist('login'), request.POST.getlist('password')))
+            try:
+                users = bulk_accounts.create_accounts(accounts)
+            except ValidationError as err:
+                messages.error(request, ' '.join(err.messages))
+                return redirect(f"{reverse('admin:auth_user_bulk_add')}?count={len(accounts) or 10}")
+            for user in users:
+                self.log_addition(request, user, [{'added': {}}])
+            context.update(created=accounts, credentials=bulk_accounts.credentials_text(accounts))
+            return render(request, 'admin/auth/user/bulk_add.html', context)
+
+        try:
+            count = int(request.GET.get('count', 10))
+        except ValueError:
+            count = 10
+        count = min(max(count, 1), bulk_accounts.MAX_ACCOUNTS)
+        accounts = bulk_accounts.preview(count)
+        context.update(count=count, accounts=accounts, credentials=bulk_accounts.credentials_text(accounts))
+        return render(request, 'admin/auth/user/bulk_add.html', context)
 
 
 @admin.register(UserProfile)

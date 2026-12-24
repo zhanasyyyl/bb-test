@@ -15,23 +15,7 @@ function passwordFormLogin(form) {
 function copyLoginAndPassword(form) {
     var password = form.querySelector('input[name="password1"]');
     if (!password || !password.value) return false;
-    var text = passwordFormLogin(form) + '\n' + password.value;
-    // Copied synchronously, so it finishes before Save navigates away
-    var area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    var copied = false;
-    try { copied = document.execCommand('copy'); } catch (err) { copied = false; }
-    area.remove();
-    if (!copied && navigator.clipboard) {
-        navigator.clipboard.writeText(text).catch(function () {});
-        copied = true;
-    }
-    return copied;
+    return copyText(passwordFormLogin(form) + '\n' + password.value);  // copy_text.js
 }
 
 document.addEventListener('click', function (e) {

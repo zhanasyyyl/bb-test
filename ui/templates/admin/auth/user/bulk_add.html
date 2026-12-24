@@ -1,0 +1,66 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block extrahead %}{{ block.super }}
+<script src="{% static 'js/copy_text.js' %}"></script>
+<script src="{% static 'js/bulk_accounts.js' %}"></script>
+<style>
+    .bulk-table { margin: 12px 0 18px; }
+    .bulk-table td, .bulk-table th { padding: 6px 18px 6px 8px; }
+    .bulk-table td { font-family: monospace; font-size: 14px; }
+    #bulk-credentials { width: 22em; height: 14em; font-family: monospace; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Home</a>
+    &rsaquo; <a href="{% url 'admin:app_list' app_label='auth' %}">Authentication and Authorization</a>
+    &rsaquo; <a href="{% url 'admin:auth_user_changelist' %}">Users</a>
+    &rsaquo; Add multiple users
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+{% if created %}
+    <p>Created {{ created|length }} account{{ created|length|pluralize }}. The logins and passwords were copied to the clipboard.
+       This is the only time the passwords are shown, so keep them now.</p>
+    <table class="bulk-table">
+        <thead><tr><th>Login</th><th>Password</th></tr></thead>
+        <tbody>{% for login, password in created %}<tr><td>{{ login }}</td><td>{{ password }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <textarea id="bulk-credentials" readonly>{{ credentials }}</textarea>
+    <p><button type="button" class="button" id="bulk-copy-again">Copy again</button>
+       <span id="bulk-copy-status" role="status"></span></p>
+    <p><a href="{% url 'admin:auth_user_changelist' %}">Back to Users</a> &middot;
+       <a href="{% url 'admin:auth_user_bulk_add' %}">Add more</a></p>
+{% else %}
+    <form method="get">
+        <p>
+            <label for="id_count">Number of accounts:</label>
+            <input type="number" name="count" id="id_count" min="1" max="{{ max_accounts }}" value="{{ count }}" required>
+            <button type="submit" class="button">Preview</button>
+        </p>
+    </form>
+
+    <p>These accounts will be created. Logins continue after the highest existing “account” number;
+       each password is generated at random.</p>
+    <table class="bulk-table">
+        <thead><tr><th>Login</th><th>Password</th></tr></thead>
+        <tbody>{% for login, password in accounts %}<tr><td>{{ login }}</td><td>{{ password }}</td></tr>{% endfor %}</tbody>
+    </table>
+
+    <form method="post" id="bulk-create">{% csrf_token %}
+        {% for login, password in accounts %}
+        <input type="hidden" name="login" value="{{ login }}">
+        <input type="hidden" name="password" value="{{ password }}">
+        {% endfor %}
+        <textarea id="bulk-credentials" hidden>{{ credentials }}</textarea>
+        <div class="submit-row">
+            <input type="submit" class="default" value="Create {{ accounts|length }} account{{ accounts|length|pluralize }} and copy them">
+        </div>
+    </form>
+{% endif %}
+</div>
+{% endblock %}
