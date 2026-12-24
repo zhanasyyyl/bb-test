@@ -1,8 +1,44 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm
 from django.contrib.auth.models import User
+from django.utils.html import format_html
 from . import telegram
 from .models import QueuedMessage, UserProfile
+from .passwords import generate_password
+
+# Passwords offered per page by the "Generate another" button
+GENERATED_PASSWORDS_PER_PAGE = 20
+
+
+class GeneratedPasswordMixin:
+    """Fills both password fields with a generated password, shown as plain text so the
+    admin can copy it for the student, plus a button that swaps in another one."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        passwords = [generate_password() for _ in range(GENERATED_PASSWORDS_PER_PAGE)]
+        for name in ('password1', 'password2'):
+            field = self.fields[name]
+            field.widget = forms.TextInput(attrs={'autocomplete': 'off', 'spellcheck': 'false'})
+            field.initial = passwords[0]
+        self.fields['password1'].help_text = format_html(
+            '{}<p><button type="button" class="button generate-password" data-passwords="{}">'
+            'Generate another</button></p>',
+            self.fields['password1'].help_text, ' '.join(passwords),
+        )
+
+    class Media:
+        js = ('js/password_generator.js',)
+
+
+class UserCreationFormWithPassword(GeneratedPasswordMixin, AdminUserCreationForm):
+    pass
+
+
+class PasswordChangeFormWithPassword(GeneratedPasswordMixin, AdminPasswordChangeForm):
+    pass
 
 
 class ActiveFilter(admin.SimpleListFilter):
@@ -58,6 +94,8 @@ class UserAdmin(BaseUserAdmin):
     list_filter = ('is_staff', 'is_superuser', ActiveFilter, 'groups')
     date_hierarchy = 'date_joined'
     ordering = ('-date_joined',)
+    add_form = UserCreationFormWithPassword
+    change_password_form = PasswordChangeFormWithPassword
 
 
 @admin.register(UserProfile)

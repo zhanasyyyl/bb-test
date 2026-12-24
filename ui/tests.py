@@ -1194,3 +1194,77 @@ class AdminViewSiteLinkTests(TestCase):
     def test_view_site_goes_to_the_dashboard(self):
         self.client.force_login(User.objects.create_superuser('admin@example.com', 'admin@example.com', 'Admin-pass-123'))
         self.assertContains(self.client.get('/admin/'), '<a href="/dashboard/">View site</a>', html=True)
+
+
+class GeneratedPasswordTests(TestCase):
+    PATTERN = r'^([bcdfghjklmnprstvwxyz][aeiou]){3}[1-9][0-9]$'
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('admin@example.com', 'admin@example.com', 'Admin-pass-123')
+        self.client.force_login(self.admin)
+
+    def test_format(self):
+        from .passwords import generate_password
+        passwords = {generate_password() for _ in range(2000)}
+        for password in passwords:
+            self.assertRegex(password, self.PATTERN)
+        # Random, not one fixed value; and every two-digit ending can come up
+        self.assertGreater(len(passwords), 1900)
+        self.assertEqual({p[-2:] for p in passwords}, {str(n) for n in range(10, 100)})
+
+    def test_uses_secrets(self):
+        from . import passwords
+        with mock.patch.object(passwords.secrets, 'choice', return_value='b') as choice, \
+                mock.patch.object(passwords.secrets, 'randbelow', return_value=0):
+            self.assertEqual(passwords.generate_password(), 'bbbbbb10')
+        self.assertEqual(choice.call_count, 6)
+
+    def offered(self, response):
+        """The password shown in both fields, and the ones the button offers."""
+        import re
+        html = response.content.decode()
+        values = re.findall(r'<input type="text" name="password[12]" value="([^"]*)"', html)
+        button = re.search(r'data-passwords="([^"]*)"', html).group(1).split()
+        return values, button
+
+    def test_add_user_page_prefills_a_generated_password(self):
+        response = self.client.get('/admin/auth/user/add/')
+        values, button = self.offered(response)
+        self.assertEqual(len(values), 2)
+        self.assertEqual(values[0], values[1])
+        self.assertRegex(values[0], self.PATTERN)
+        self.assertEqual(button[0], values[0])
+        self.assertEqual(len(button), 20)
+        for password in button:
+            self.assertRegex(password, self.PATTERN)
+        self.assertContains(response, 'js/password_generator.js')
+        self.assertNotEqual(self.offered(self.client.get('/admin/auth/user/add/'))[0][0], values[0])
+
+    def test_adding_a_user_with_the_generated_password(self):
+        values, _ = self.offered(self.client.get('/admin/auth/user/add/'))
+        response = self.client.post('/admin/auth/user/add/', {
+            'username': 'student@example.com', 'usable_password': 'true',
+            'password1': values[0], 'password2': values[0],
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(User.objects.get(username='student@example.com').check_password(values[0]))
+
+    def test_change_password_page_prefills_and_sets_it(self):
+        student = User.objects.create_user('student@example.com', password='old-pass-123')
+        url = f'/admin/auth/user/{student.pk}/password/'
+        values, button = self.offered(self.client.get(url))
+        self.assertEqual(len(values), 2)
+        self.assertEqual(values[0], values[1])
+        self.assertRegex(values[0], self.PATTERN)
+        response = self.client.post(url, {'password1': button[5], 'password2': button[5]})
+        self.assertEqual(response.status_code, 302)
+        student.refresh_from_db()
+        self.assertTrue(student.check_password(button[5]))
+
+    def test_a_typed_password_still_works(self):
+        response = self.client.post('/admin/auth/user/add/', {
+            'username': 'other@example.com', 'usable_password': 'true',
+            'password1': 'my-own-pass-1', 'password2': 'my-own-pass-1',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(User.objects.get(username='other@example.com').check_password('my-own-pass-1'))
