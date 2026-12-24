@@ -23,10 +23,12 @@ class GeneratedPasswordMixin:
             field = self.fields[name]
             field.widget = forms.TextInput(attrs={'autocomplete': 'off', 'spellcheck': 'false'})
             field.initial = passwords[0]
+        # The change-password page knows the account; the add page reads the Username field
+        user = getattr(self, 'user', None)
         self.fields['password1'].help_text = format_html(
-            '{}<p><button type="button" class="button generate-password" data-passwords="{}">'
-            'Generate another</button></p>',
-            self.fields['password1'].help_text, ' '.join(passwords),
+            '{}<p><button type="button" class="button generate-password" data-passwords="{}" data-login="{}">'
+            'Generate another</button> <span class="generate-password-status" role="status"></span></p>',
+            self.fields['password1'].help_text, ' '.join(passwords), user.get_username() if user else '',
         )
 
     class Media:

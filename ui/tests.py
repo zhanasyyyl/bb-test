@@ -1238,6 +1238,8 @@ class GeneratedPasswordTests(TestCase):
         for password in button:
             self.assertRegex(password, self.PATTERN)
         self.assertContains(response, 'js/password_generator.js')
+        # The add page has no account yet; the script reads the Username field instead
+        self.assertContains(response, 'data-login=""')
         self.assertNotEqual(self.offered(self.client.get('/admin/auth/user/add/'))[0][0], values[0])
 
     def test_adding_a_user_with_the_generated_password(self):
@@ -1256,6 +1258,8 @@ class GeneratedPasswordTests(TestCase):
         self.assertEqual(len(values), 2)
         self.assertEqual(values[0], values[1])
         self.assertRegex(values[0], self.PATTERN)
+        # The button carries the account's login, for copying "login" and "password" lines
+        self.assertContains(self.client.get(url), 'data-login="student@example.com"')
         response = self.client.post(url, {'password1': button[5], 'password2': button[5]})
         self.assertEqual(response.status_code, 302)
         student.refresh_from_db()
